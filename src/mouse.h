@@ -70,6 +70,7 @@ void mouseDrawScreenshotCursor(unsigned char* pixels, int width, int height);
 void _mouse_info();
 void _mouse_simulate_input(int delta_x, int delta_y, MouseButtonEvent buttons);
 bool _mouse_click_in(int left, int top, int right, int bottom);
+void mouseGetScreenPosition(int* x, int* y);
 void mouseGetPosition(int* out_x, int* out_y);
 void _mouse_set_position(int x, int y);
 MouseButtonEvent mouseGetEvent();

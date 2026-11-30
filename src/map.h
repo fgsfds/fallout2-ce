@@ -80,6 +80,7 @@ extern MapHeader gMapHeader;
 extern TileData* _square[ELEVATION_COUNT];
 extern int gIsoWindow;
 
+bool isoResizeViewport(int width, int height);
 int isoInit();
 void isoReset();
 void isoExit();

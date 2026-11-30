@@ -1,5 +1,7 @@
 #include "main.h"
 
+#include "ce_settings_menu.h"
+
 #include <algorithm>
 #include <limits.h>
 #include <stdlib.h>
@@ -199,6 +201,14 @@ int falloutMain(int argc, char** argv)
             case MainMenuOption::ScreenSaver:
                 mainMenuWindowHide(true);
                 gameMoviePlay(MOVIE_INTRO, GameMovieFlags::PauseMusic);
+                break;
+            case MainMenuOption::CeSettings:
+                mouseShowCursor();
+                showCeSettingsMenu();
+                mouseHideCursor();
+                // Apply may have changed both the display bounds and the button layout.
+                mainMenuWindowFree();
+                if (mainMenuWindowInit() != 0) done = true;
                 break;
             case MainMenuOption::Options: {
                 mainMenuBeginSubscreen();

@@ -105,6 +105,7 @@ struct ScreenSettings {
 };
 
 struct UISettings {
+    int scale_percent = 100;
     // Main menu background scaling mode.
     // 0 - native size
     // 1 - aspect-fit background only

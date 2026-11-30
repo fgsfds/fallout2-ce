@@ -199,6 +199,8 @@ set(FALLOUT_ENGINE_SOURCES
     "src/options.h"
     "src/options_schema.cc"
     "src/options_schema.h"
+    "src/ce_settings_menu.cc"
+    "src/ce_settings_menu.h"
     "src/options_settings_model.cc"
     "src/options_settings_model.h"
     "src/palette.cc"

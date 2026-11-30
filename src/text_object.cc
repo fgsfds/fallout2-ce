@@ -83,15 +83,20 @@ static bool gTextObjectsEnabled;
 static bool gTextObjectsInitialized;
 
 // 0x4B0130 text_object_init
+void textObjectsSetViewport(unsigned char* windowBuffer, int width, int height)
+{
+    gTextObjectsWindowBuffer = windowBuffer;
+    gTextObjectsWindowWidth = width;
+    gTextObjectsWindowHeight = height;
+}
+
 int textObjectsInit(unsigned char* windowBuffer, int width, int height)
 {
     if (gTextObjectsInitialized) {
         return -1;
     }
 
-    gTextObjectsWindowBuffer = windowBuffer;
-    gTextObjectsWindowWidth = width;
-    gTextObjectsWindowHeight = height;
+    textObjectsSetViewport(windowBuffer, width, height);
     gTextObjectsCount = 0;
 
     tickersAdd(textObjectsTicker);

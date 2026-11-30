@@ -120,7 +120,7 @@ namespace {
         gToolbarX = (screenGetWidth() - kToolbarWidth) / 2;
         gToolbarY = screenGetHeight() - INTERFACE_BAR_HEIGHT - kToolbarHeight - kToolbarBottomMargin;
 
-        gToolbarWindow = windowCreate(gToolbarX, gToolbarY, kToolbarWidth, kToolbarHeight, COLOR_BLACK, WINDOW_HIDDEN | WINDOW_TRANSPARENT);
+        gToolbarWindow = windowCreate(gToolbarX, gToolbarY, kToolbarWidth, kToolbarHeight, COLOR_BLACK, WINDOW_HIDDEN | WINDOW_TRANSPARENT | WINDOW_HUD);
         if (gToolbarWindow == -1) {
             return;
         }
@@ -195,6 +195,8 @@ bool quickToolbarContainsPoint(int x, int y)
     if (gToolbarWindow == -1 || !gShown) {
         return false;
     }
+    int win = windowMapUiPoint(x, y);
+    if (win != -1 && win != gToolbarWindow) return false;
     return x >= gToolbarX && x < gToolbarX + kToolbarWidth
         && y >= gToolbarY && y < gToolbarY + kToolbarHeight;
 }
@@ -210,6 +212,7 @@ bool quickToolbarHandleTap(int x, int y)
         return true;
     }
 
+    windowMapUiPoint(x, y);
     int localX = x - gToolbarX;
     int index = localX / kButtonWidth;
     if (index < 0 || index >= kSkillButtonCount) {

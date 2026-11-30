@@ -33,6 +33,7 @@
 
 #include <math.h>
 
+#include <algorithm>
 #include <vector>
 
 namespace fallout {
@@ -66,6 +67,7 @@ enum MainMenuButton : int {
     MAIN_MENU_BUTTON_NEW_GAME,
     MAIN_MENU_BUTTON_LOAD_GAME,
     MAIN_MENU_BUTTON_OPTIONS,
+    MAIN_MENU_BUTTON_CE_SETTINGS,
     MAIN_MENU_BUTTON_CREDITS,
     MAIN_MENU_BUTTON_EXIT,
     MAIN_MENU_BUTTON_COUNT,
@@ -116,6 +118,7 @@ static const MainMenuButtonSpec mainMenuButtonSpecs[MAIN_MENU_BUTTON_COUNT] = {
     { KEY_LOWERCASE_N, MainMenuOption::NewGame, 10 },
     { KEY_LOWERCASE_L, MainMenuOption::LoadGame, 11 },
     { KEY_LOWERCASE_O, MainMenuOption::Options, 12 },
+    { KEY_LOWERCASE_S, MainMenuOption::CeSettings, -1 },
     { KEY_LOWERCASE_C, MainMenuOption::Credits, 13 },
     { KEY_LOWERCASE_E, MainMenuOption::Exit, 14 },
 };
@@ -446,6 +449,45 @@ static void mainMenuDrawBuildInfo(const MainMenuLayout& layout, const MainMenuOf
     windowDrawText(gMainMenuWindow, buildDate, 0, mainMenuGetAnchoredRightX(layout, MAIN_MENU_FOOTER_RIGHT_MARGIN, len), mainMenuGetAnchoredY(layout, MAIN_MENU_BUILD_DATE_Y), versionFontSettings | (DRAW_TEXT_FLAG_NO_BG | DRAW_TEXT_FLAG_OVERFLOW));
 }
 
+static void mainMenuExtendPanel(MainMenuLayout& layout, const MainMenuOffsets& offsets)
+{
+    // Reuse the artwork of a single button well for the extra row. Keep the
+    // surrounding title artwork at its own resolution.
+    constexpr int panelX = 16;
+    constexpr int panelY = 15;
+    Point origin = mainMenuTransformPoint(layout, panelX, panelY);
+    origin.x += offsets.menuX;
+    origin.y += offsets.menuY;
+    Size well = mainMenuTransformSize(layout, 192, 35);
+    int lastRow = MAIN_MENU_BUTTON_COUNT - 1;
+    auto rowOffset = [&](int row) {
+        return mainMenuTransformPoint(layout, panelX, panelY + row * MAIN_MENU_BUTTON_Y_STEP).y
+            - mainMenuTransformPoint(layout, panelX, panelY).y;
+    };
+    int panelHeight = rowOffset(lastRow) + well.height;
+    float factor = std::max(1.0f, std::min({ settings.ui.scale_percent / 100.0f,
+        (layout.screenWidth - origin.x) / static_cast<float>(well.width),
+        (layout.screenHeight - origin.y - 40) / static_cast<float>(panelHeight) }));
+    Buffer2D screen(gMainMenuWindowBuffer, layout.screenWidth, layout.screenHeight);
+    std::vector<unsigned char> pixels(static_cast<size_t>(well.width) * panelHeight, COLOR_BLACK);
+    Buffer2D panel(pixels.data(), well.width, panelHeight);
+    for (int i = 0; i <= lastRow; ++i) {
+        int sourceRow = std::min(i, lastRow - 1);
+        blitBuffer2D(screen, origin.x, origin.y + rowOffset(sourceRow), well.width, well.height,
+            panel, 0, rowOffset(i));
+    }
+    if (factor == 1.0f) {
+        blitBuffer2D(panel, 0, rowOffset(lastRow), well.width, well.height, screen, origin.x, origin.y + rowOffset(lastRow));
+        return;
+    }
+    blitBuffer2DScaled(panel, screen, origin.x, origin.y,
+        static_cast<int>(lround(well.width * factor)), static_cast<int>(lround(panelHeight * factor)));
+    layout.scale *= factor;
+    layout.scaleControls = true;
+    layout.backgroundX = origin.x - offsets.menuX - static_cast<int>(lround(panelX * layout.scale));
+    layout.backgroundY = origin.y - offsets.menuY - static_cast<int>(lround(panelY * layout.scale));
+}
+
 static bool mainMenuCreateButtons(const MainMenuLayout& layout, const MainMenuOffsets& offsets)
 {
     Size buttonSize = mainMenuTransformSize(layout, MAIN_MENU_BUTTON_WIDTH, MAIN_MENU_BUTTON_HEIGHT);
@@ -485,6 +527,12 @@ static bool mainMenuCreateButtons(const MainMenuLayout& layout, const MainMenuOf
         }
 
         buttonSetMask(gMainMenuButtons[index], buttonNormalData);
+        if (index == MAIN_MENU_BUTTON_CE_SETTINGS) {
+            Point label = mainMenuTransformPoint(layout, 61, MAIN_MENU_BUTTON_Y + index * MAIN_MENU_BUTTON_Y_STEP);
+            Size hit = mainMenuTransformSize(layout, 133, MAIN_MENU_BUTTON_HEIGHT);
+            if (buttonCreate(gMainMenuWindow, label.x + offsets.menuX, label.y + offsets.menuY, hit.width, hit.height,
+                    -1, -1, 1111, mainMenuButtonSpecs[index].keyCode) == -1) return false;
+        }
     }
 
     return true;
@@ -502,24 +550,25 @@ static void mainMenuDrawButtonLabels(const MainMenuLayout& layout, const MainMen
 
     for (MainMenuButton index = MAIN_MENU_BUTTON_FIRST; index < MAIN_MENU_BUTTON_COUNT; index++) {
         msg.num = mainMenuButtonSpecs[index].labelMessage;
-        if (!messageListGetItem(&gMiscMessageList, &msg)) {
+        if (index != MAIN_MENU_BUTTON_CE_SETTINGS && !messageListGetItem(&gMiscMessageList, &msg)) {
             continue;
         }
 
-        int len = fontGetStringWidth(msg.text);
+        const char* label = index == MAIN_MENU_BUTTON_CE_SETTINGS ? "CE Settings" : msg.text;
+        int len = fontGetStringWidth(label);
         Point labelPosition = mainMenuTransformPoint(layout, MAIN_MENU_BUTTON_LABEL_X, MAIN_MENU_BUTTON_LABEL_Y + index * MAIN_MENU_BUTTON_Y_STEP);
         if (!layout.scaleControls) {
             fontDrawText(gMainMenuWindowBuffer + (labelPosition.y + offsets.menuY) * layout.screenWidth + labelPosition.x + offsets.menuX - (len / 2),
-                msg.text,
+                label,
                 layout.screenWidth - (labelPosition.x + offsets.menuX - (len / 2)) - 1,
                 layout.screenWidth,
                 fontSettings);
         } else {
-            int scaledLen = interfaceFontGetStringWidthScaled(msg.text, fontSettings, layout.scale);
+            int scaledLen = interfaceFontGetStringWidthScaled(label, fontSettings, layout.scale);
             interfaceFontDrawTextScaled2D(Buffer2D(gMainMenuWindowBuffer, layout.screenWidth, layout.screenHeight),
                 labelPosition.x + offsets.menuX - scaledLen / 2,
                 labelPosition.y + offsets.menuY,
-                msg.text,
+                label,
                 fontSettings,
                 layout.scale);
         }
@@ -566,6 +615,7 @@ int mainMenuWindowInit()
     fontSetCurrent(100);
     mainMenuDrawBuildInfo(layout, offsets);
 
+    mainMenuExtendPanel(layout, offsets);
     if (!mainMenuCreateButtons(layout, offsets)) {
         return main_menu_fatal_error();
     }

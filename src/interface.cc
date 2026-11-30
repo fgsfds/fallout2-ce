@@ -398,7 +398,7 @@ int interfaceInit()
     int interfaceBarWindowX = (screenGetWidth() - gInterfaceBarWidth) / 2;
     int interfaceBarWindowY = screenGetHeight() - INTERFACE_BAR_HEIGHT;
 
-    gInterfaceBarWindow = windowCreate(interfaceBarWindowX, interfaceBarWindowY, gInterfaceBarWidth, INTERFACE_BAR_HEIGHT, COLOR_BLACK, WINDOW_HIDDEN);
+    gInterfaceBarWindow = windowCreate(interfaceBarWindowX, interfaceBarWindowY, gInterfaceBarWidth, INTERFACE_BAR_HEIGHT, COLOR_BLACK, WINDOW_HIDDEN | WINDOW_HUD);
     if (gInterfaceBarWindow == -1) {
         // NOTE: Uninline.
         return intface_fatal_error(-1);
@@ -2610,7 +2610,7 @@ int indicatorBarRefresh()
                 (INDICATOR_BOX_WIDTH - INDICATOR_BOX_CONNECTOR_WIDTH) * count,
                 INDICATOR_BOX_HEIGHT,
                 COLOR_BLACK,
-                WINDOW_NONE);
+                WINDOW_HUD);
             indicatorBarRender(count);
             windowRefresh(gIndicatorBarWindow);
         }
@@ -3005,6 +3005,21 @@ unsigned char* customInterfaceBarGetBackgroundImageData()
     return gCustomInterfaceBarBackground.getData();
 }
 
+void interfaceResizeScreen()
+{
+    if (gInterfaceBarWindow == -1) return;
+    sidePanelsExit();
+    windowMove(gInterfaceBarWindow, (screenGetWidth() - gInterfaceBarWidth) / 2, screenGetHeight() - INTERFACE_BAR_HEIGHT);
+    sidePanelsInit();
+    quickToolbarFree();
+    quickToolbarInit();
+    if (!gInterfaceBarHidden) {
+        sidePanelsShow();
+        quickToolbarShow();
+    }
+    indicatorBarRefresh();
+}
+
 static void sidePanelsInit()
 {
     if (settings.ui.iface_bar_mode) {
@@ -3023,8 +3038,8 @@ static void sidePanelsInit()
     Rect windowRect;
     windowGetRect(gInterfaceBarWindow, &windowRect);
 
-    gInterfaceSidePanelsLeadingWindow = windowCreate(0, windowRect.top, windowRect.left, windowRect.bottom - windowRect.top + 1, COLOR_FIRST, WINDOW_HIDDEN | WINDOW_DONT_MOVE_TOP);
-    gInterfaceSidePanelsTrailingWindow = windowCreate(windowRect.right + 1, windowRect.top, screenGetWidth() - windowRect.right - 1, windowRect.bottom - windowRect.top + 1, COLOR_FIRST, WINDOW_HIDDEN | WINDOW_DONT_MOVE_TOP);
+    gInterfaceSidePanelsLeadingWindow = windowCreate(0, windowRect.top, windowRect.left, windowRect.bottom - windowRect.top + 1, COLOR_FIRST, WINDOW_HIDDEN | WINDOW_DONT_MOVE_TOP | WINDOW_HUD);
+    gInterfaceSidePanelsTrailingWindow = windowCreate(windowRect.right + 1, windowRect.top, screenGetWidth() - windowRect.right - 1, windowRect.bottom - windowRect.top + 1, COLOR_FIRST, WINDOW_HIDDEN | WINDOW_DONT_MOVE_TOP | WINDOW_HUD);
 
     char path[COMPAT_MAX_PATH];
     snprintf(path, sizeof(path), "art\\intrface\\HR_IFACELFT%d.frm", sideArtId);

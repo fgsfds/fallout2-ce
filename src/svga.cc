@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <bitset>
 #include <cstddef>
+#include <memory>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -18,6 +19,7 @@
 #include "game.h"
 #include "interface.h"
 #include "memory.h"
+#include "map_edge.h"
 #include "mouse.h"
 #include "movie.h"
 #include "scan_unimplemented.h"
@@ -142,6 +144,7 @@ namespace {
     };
 
     IndexedColorUsage sceneColors;
+    SDL_Rect fpsOverlayRect {};
     PaletteIndices pendingPaletteChanges {};
     SDL_Rect frameDamage {};
     SDL_Rect uploadedCursorBounds {};
@@ -167,6 +170,29 @@ namespace {
 
     bool updateFrameTexture(SDL_Point cursorPosition)
     {
+        // Scale native window buffers before drawing the sampled cursor.
+        using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
+        static Surface scaledUi(nullptr, SDL_FreeSurface);
+        static bool wasScaled = false;
+        SDL_Surface* scene = gSdlSurface;
+        if (settings.ui.scale_percent != 100) {
+            if (!scaledUi || scaledUi->w != scene->w || scaledUi->h != scene->h) {
+                scaledUi.reset(SDL_CreateRGBSurfaceWithFormat(0, scene->w, scene->h, 8, SDL_PIXELFORMAT_INDEX8));
+            }
+            if (scaledUi && windowComposeScaledUi(static_cast<unsigned char*>(scaledUi->pixels), scene->w, scene->h, scaledUi->pitch)) {
+                SDL_SetSurfacePalette(scaledUi.get(), scene->format->palette);
+                if (!SDL_RectEmpty(&fpsOverlayRect)) {
+                    SDL_Rect dest = fpsOverlayRect;
+                    SDL_BlitSurface(scene, &fpsOverlayRect, scaledUi.get(), &dest);
+                }
+                scene = scaledUi.get();
+            }
+        }
+        fpsOverlayRect = {};
+        const bool scaled = scene != gSdlSurface;
+        if (scaled || wasScaled) damageWholeFrame();
+        wasScaled = scaled;
+
         const auto cursorBounds = mouseGetCursorDrawBounds(cursorPosition);
         // Rebuild both footprints from the indexed scene so the old cursor
         // disappears when it moves, changes shape, or is hidden.
@@ -182,7 +208,7 @@ namespace {
         }
         if (!SDL_RectEmpty(&upload)) {
             SDL_Rect dest = upload;
-            if (SDL_BlitSurface(gSdlSurface, &upload, gSdlTextureSurface, &dest) != 0) {
+            if (SDL_BlitSurface(scene, &upload, gSdlTextureSurface, &dest) != 0) {
                 return false;
             }
             mouseDrawCursor(*gSdlTextureSurface, *gSdlSurface->format->palette, cursorPosition);
@@ -586,6 +612,99 @@ static void destroyRenderer()
     }
 }
 
+static bool setWindowMode(const ScreenSettings& screen)
+{
+    if (SDL_SetWindowFullscreen(gSdlWindow, 0) != 0) return false;
+    SDL_SetWindowSize(gSdlWindow, screen.resolution_x, screen.resolution_y);
+    if (screen.windowed == WindowMode::Windowed) {
+        // Keep the window reachable when growing it near a monitor edge.
+        SDL_Rect bounds;
+        if (SDL_GetDisplayUsableBounds(SDL_GetWindowDisplayIndex(gSdlWindow), &bounds) == 0) {
+            int x, y;
+            SDL_GetWindowPosition(gSdlWindow, &x, &y);
+            SDL_SetWindowPosition(gSdlWindow,
+                std::clamp(x, bounds.x, bounds.x + std::max(0, bounds.w - screen.resolution_x)),
+                std::clamp(y, bounds.y, bounds.y + std::max(0, bounds.h - screen.resolution_y)));
+        }
+        return true;
+    }
+    if (screen.windowed == WindowMode::WindowedFullscreen) {
+        SDL_SetHint(SDL_HINT_VIDEO_MINIMIZE_ON_FOCUS_LOSS, "0");
+        return SDL_SetWindowFullscreen(gSdlWindow, SDL_WINDOW_FULLSCREEN_DESKTOP) == 0;
+    }
+    SDL_DisplayMode requested = {};
+    requested.w = screen.resolution_x;
+    requested.h = screen.resolution_y;
+    return SDL_SetWindowDisplayMode(gSdlWindow, &requested) == 0
+        && SDL_SetWindowFullscreen(gSdlWindow, SDL_WINDOW_FULLSCREEN) == 0;
+}
+
+bool screenApplySettings(const ScreenSettings& previous, const ScreenSettings& next)
+{
+    bool modeChanged = next.windowed != previous.windowed || next.resolution_x != previous.resolution_x || next.resolution_y != previous.resolution_y;
+    if (!modeChanged && next.scale == previous.scale && next.mouse_lock == previous.mouse_lock) return true;
+    int width = next.resolution_x / next.scale;
+    int height = next.resolution_y / next.scale;
+    if (width < 640 || height < 480) {
+        // Startup falls back to 1x for older configs with an incompatible scale.
+        if (next.scale != previous.scale || next.resolution_x != previous.resolution_x || next.resolution_y != previous.resolution_y) return false;
+        width = next.resolution_x;
+        height = next.resolution_y;
+    }
+    const int oldWidth = screenGetWidth();
+    const int oldHeight = screenGetHeight();
+    bool resize = width != oldWidth || height != oldHeight;
+    using Surface = std::unique_ptr<SDL_Surface, decltype(&SDL_FreeSurface)>;
+    using Texture = std::unique_ptr<SDL_Texture, decltype(&SDL_DestroyTexture)>;
+    Surface indexed(nullptr, SDL_FreeSurface), rgb(nullptr, SDL_FreeSurface);
+    Texture texture(nullptr, SDL_DestroyTexture);
+    if (resize) {
+        indexed.reset(SDL_CreateRGBSurfaceWithFormat(0, width, height, 8, SDL_PIXELFORMAT_INDEX8));
+        rgb.reset(SDL_CreateRGBSurfaceWithFormat(0, width, height, 32, SDL_PIXELFORMAT_RGB888));
+        texture.reset(SDL_CreateTexture(gSdlRenderer, SDL_PIXELFORMAT_RGB888, SDL_TEXTUREACCESS_STREAMING, width, height));
+        if (!indexed || !rgb || !texture) return false;
+        auto* palette = gSdlSurface->format->palette;
+        if (SDL_SetPaletteColors(indexed->format->palette, palette->colors, 0, palette->ncolors) != 0) return false;
+    }
+    bool visible = !cursorIsHidden();
+    if (visible) mouseHideCursor();
+    int x, y;
+    mouseGetScreenPosition(&x, &y);
+    bool ok = !modeChanged || setWindowMode(next);
+    if (ok) ok = mouseDeviceInitMode(next.mouse_lock);
+    if (ok && resize) {
+        int mapHeight = height - (settings.ui.iface_bar_mode ? 0 : INTERFACE_BAR_HEIGHT);
+        ok = SDL_RenderSetLogicalSize(gSdlRenderer, width, height) == 0 && windowResizeGameScreen(width, height, mapHeight);
+    }
+    if (!ok) {
+        if (modeChanged) setWindowMode(previous);
+        SDL_RenderSetLogicalSize(gSdlRenderer, oldWidth, oldHeight);
+        mouseDeviceInitMode(previous.mouse_lock);
+    } else if (resize) {
+        SDL_FreeSurface(gSdlSurface);
+        SDL_FreeSurface(gSdlTextureSurface);
+        SDL_DestroyTexture(gSdlTexture);
+        gSdlSurface = indexed.release();
+        gSdlTextureSurface = rgb.release();
+        gSdlTexture = texture.release();
+        sceneColors.reset(width, height);
+        uploadedCursorBounds = {};
+        frameDamage = {};
+        damageWholeFrame();
+        mapEdgeRecalc();
+        tileSetCenter(gCenterTile, TILE_SET_CENTER_FLAG_IGNORE_SCROLL_RESTRICTIONS);
+        interfaceResizeScreen();
+        tileWindowRefresh();
+    }
+    mouseDeviceRefreshWindowMapping();
+    handleWindowDisplayChanged();
+    _mouse_set_position(std::clamp(x, 0, screenGetWidth() - 1), std::clamp(y, 0, screenGetHeight() - 1));
+    windowRefreshAll(&_scr_size);
+    if (visible) mouseShowCursor();
+    return ok;
+}
+
+
 int screenGetRefreshRate()
 {
     return displayRefreshRate;
@@ -683,7 +802,8 @@ void renderFpsCounter()
     if (width > kPadding * 2 && height > kPadding * 2) {
         fontDrawText(static_cast<unsigned char*>(gSdlSurface->pixels) + gSdlSurface->pitch * kPadding + kPadding, text, width - kPadding * 2, gSdlSurface->pitch, COLOR_LIGHT_GREY);
     }
-    damageScene({ 0, 0, width, height });
+    fpsOverlayRect = { 0, 0, width, height };
+    damageScene(fpsOverlayRect);
 }
 
 void renderFrame(SDL_Point cursorPosition)

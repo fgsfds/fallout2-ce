@@ -7,6 +7,7 @@
 
 namespace fallout {
 
+void textObjectsSetViewport(unsigned char* windowBuffer, int width, int height);
 int textObjectsInit(unsigned char* windowBuffer, int width, int height);
 int textObjectsReset();
 void textObjectsFree();

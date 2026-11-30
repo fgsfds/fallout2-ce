@@ -1,5 +1,7 @@
 #include "options.h"
 
+#include "ce_settings_menu.h"
+
 #include "art.h"
 #include "color.h"
 #include "cycle.h"
@@ -33,6 +35,7 @@ namespace fallout {
 #define OPTIONS_MENU_BUTTON_EXIT 503
 #define OPTIONS_MENU_BUTTON_DONE 504
 #define OPTIONS_MENU_BUTTON_HELP 505
+#define OPTIONS_MENU_BUTTON_CE_SETTINGS 506
 
 typedef enum PauseWindowFrm {
     PAUSE_WINDOW_FRM_BACKGROUND,
@@ -107,6 +110,7 @@ static const OptionsMenuButtonSpec optionsMenuButtonSpecs[] = {
     { OPTIONS_MENU_BUTTON_SAVE, 0, false },
     { OPTIONS_MENU_BUTTON_LOAD, 1, false },
     { OPTIONS_MENU_BUTTON_PREFERENCES, 2, false },
+    { OPTIONS_MENU_BUTTON_CE_SETTINGS, 1, true },
     { OPTIONS_MENU_BUTTON_HELP, 0, true },
     { OPTIONS_MENU_BUTTON_EXIT, 3, false },
     { OPTIONS_MENU_BUTTON_DONE, 4, false },
@@ -174,6 +178,12 @@ int showOptions()
                 doPreferences(false);
                 messageListRepositorySetStandardMessageList(STANDARD_MESSAGE_LIST_OPTIONS, &preferencesMessageList);
                 break;
+            case KEY_UPPERCASE_C:
+            case KEY_LOWERCASE_C:
+            case OPTIONS_MENU_BUTTON_CE_SETTINGS:
+                showCeSettingsMenu();
+                windowRefresh(optionsWindow);
+                break;
             case KEY_UPPERCASE_H:
             case KEY_LOWERCASE_H:
             case OPTIONS_MENU_BUTTON_HELP:
@@ -221,6 +231,7 @@ static int optionsWindowInit()
     int optionsWindowX = 0;
     int optionsWindowY = 0;
     int buttonY = 0;
+    int extraHeight = 0;
     int buttonBufferIndex = 0;
     char path[COMPAT_MAX_PATH];
 
@@ -238,12 +249,7 @@ static int optionsWindowInit()
         goto err;
     }
 
-    optionsMenuHelpEnabled = settings.ui.in_game_menu_help;
-    if (optionsMenuHelpEnabled) {
-        if (!messageListLoad(&ceOptionsMessageList, "game\\ce.msg")) {
-            optionsMenuHelpEnabled = false;
-        }
-    }
+    optionsMenuHelpEnabled = messageListLoad(&ceOptionsMessageList, "game\\ce.msg") && settings.ui.in_game_menu_help;
     messageListRepositorySetStandardMessageList(STANDARD_MESSAGE_LIST_OPTIONS, &preferencesMessageList);
 
     for (int index = 0; index < OPTIONS_WINDOW_FRM_COUNT; index++) {
@@ -274,12 +280,13 @@ static int optionsWindowInit()
         memcpy(_opbtns[index], _optionsFrmImages[buttonFrmIndex].getData(), static_cast<size_t>(_optionsFrmImages[OPTIONS_WINDOW_FRM_BUTTON_ON].getWidth()) * _optionsFrmImages[OPTIONS_WINDOW_FRM_BUTTON_ON].getHeight());
     }
 
+    extraHeight = _optionsFrmImages[OPTIONS_WINDOW_FRM_BUTTON_ON].getHeight() + 3;
     optionsWindowX = (screenGetWidth() - _optionsFrmImages[OPTIONS_WINDOW_FRM_BACKGROUND].getWidth()) / 2;
-    optionsWindowY = (screenGetHeight() - _optionsFrmImages[OPTIONS_WINDOW_FRM_BACKGROUND].getHeight()) / 2 - 60;
+    optionsWindowY = (screenGetHeight() - _optionsFrmImages[OPTIONS_WINDOW_FRM_BACKGROUND].getHeight() - extraHeight) / 2 - 60;
     optionsWindow = windowCreate(optionsWindowX,
         optionsWindowY,
         _optionsFrmImages[0].getWidth(),
-        _optionsFrmImages[0].getHeight(),
+        _optionsFrmImages[0].getHeight() + extraHeight,
         static_cast<ColorWithFlags>(256),
         WINDOW_MODAL | WINDOW_DONT_MOVE_TOP);
 
@@ -301,7 +308,14 @@ static int optionsWindowInit()
     }
 
     optionsWindowBuffer = windowGetBuffer(optionsWindow);
-    memcpy(optionsWindowBuffer, _optionsFrmImages[OPTIONS_WINDOW_FRM_BACKGROUND].getData(), static_cast<size_t>(_optionsFrmImages[OPTIONS_WINDOW_FRM_BACKGROUND].getWidth()) * _optionsFrmImages[OPTIONS_WINDOW_FRM_BACKGROUND].getHeight());
+    // Repeat one button row so both the original and optional Help artwork fit.
+    {
+        const FrmImage& background = _optionsFrmImages[OPTIONS_WINDOW_FRM_BACKGROUND];
+        int pitch = background.getWidth();
+        int insertY = 17;
+        memcpy(optionsWindowBuffer, background.getData(), pitch * (insertY + extraHeight));
+        memcpy(optionsWindowBuffer + pitch * (insertY + extraHeight), background.getData() + pitch * insertY, pitch * (background.getHeight() - insertY));
+    }
 
     fontSetCurrent(103);
 
@@ -314,7 +328,11 @@ static int optionsWindowInit()
         }
 
         const char* msg = "ERROR";
-        if (buttonSpec.isCeMessage) {
+        if (buttonSpec.eventCode == OPTIONS_MENU_BUTTON_CE_SETTINGS) {
+            MessageListItem item = {};
+            item.num = buttonSpec.labelMessageId;
+            msg = messageListGetItem(&ceOptionsMessageList, &item) ? item.text : "CE Settings";
+        } else if (buttonSpec.isCeMessage) {
             msg = getmsg(&ceOptionsMessageList, &preferencesMessageListItem, buttonSpec.labelMessageId);
         } else {
             msg = getmsg(&preferencesMessageList, &preferencesMessageListItem, buttonSpec.labelMessageId);

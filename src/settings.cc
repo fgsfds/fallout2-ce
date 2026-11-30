@@ -8,6 +8,7 @@
 
 #include <algorithm>
 #include <cassert>
+#include <cstring>
 #include <functional>
 #include <string>
 #include <type_traits>
@@ -204,6 +205,7 @@ void registerSetting(const char* section,
     SettingDescriptor descriptor;
     descriptor.id = std::string(section) + "." + key;
     descriptor.source = "fallout2.cfg";
+    if (std::strcmp(section, "screen") == 0 || std::strcmp(section, "qol") == 0 || descriptor.id == "ui.scale_percent") descriptor.applyPolicy = SettingApplyPolicy::OnClose;
     descriptor.section = section;
     descriptor.key = key;
     descriptor.valueType = settingValueType<T>();
@@ -274,6 +276,7 @@ void initSettingsRegistry(bool isMapper)
 #undef SECT
 
 #define SECT ui
+    SETTING_P(scale_percent, clamp(100, 300));
     SETTING_P(main_menu_scale_mode, clamp(0, 2));
     SETTING(in_game_menu_help);
     SETTING(main_menu_overlay_subscreens);

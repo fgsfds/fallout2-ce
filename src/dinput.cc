@@ -62,17 +62,23 @@ unsigned int mouseDeviceMotionGeneration()
 
 bool mouseDeviceInitMode()
 {
+    return mouseDeviceInitMode(settings.screen.mouse_lock);
+}
+
+bool mouseDeviceInitMode(bool lock)
+{
     sampledMotion = {};
     ++motionGeneration;
     // "Relative mode" means cursor position is owned by the application, and we move based on mouse deltas
     // "Absolute mode" means cursor position is controlled by the OS, and we read it directly.
     // Mouse sensitivity settings can only apply in relative mode.
 
-    bool wantsRelativeMode = gProgramIsActive && (screenIsExclusiveFullscreen() || settings.screen.mouse_lock);
+    bool wantsRelativeMode = gProgramIsActive && (screenIsExclusiveFullscreen() || lock);
 
     if (wantsRelativeMode) {
+        if (SDL_SetRelativeMouseMode(SDL_TRUE) != 0) return false;
         mouseRelativeMode = true;
-        return SDL_SetRelativeMouseMode(SDL_TRUE) == 0;
+        return true;
     }
 
     if (SDL_SetRelativeMouseMode(SDL_FALSE) != 0) {
@@ -209,6 +215,15 @@ static void mouseDeviceMapWindowToLogicalPosition(int* x, int* y)
         return;
     }
 
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    if (gSdlRenderer != nullptr) {
+        float lx, ly;
+        SDL_RenderWindowToLogical(gSdlRenderer, *x, *y, &lx, &ly);
+        *x = static_cast<int>(lx);
+        *y = static_cast<int>(ly);
+        return;
+    }
+#endif
     *x = *x * mouseWindowMappingLogicalWidth / mouseWindowMappingWindowWidth;
     *y = *y * mouseWindowMappingLogicalHeight / mouseWindowMappingWindowHeight;
 }
@@ -242,6 +257,9 @@ void mouseDeviceSetLogicalPosition(int x, int y)
 
     int windowX = x * mouseWindowMappingWindowWidth / mouseWindowMappingLogicalWidth;
     int windowY = y * mouseWindowMappingWindowHeight / mouseWindowMappingLogicalHeight;
+#if SDL_VERSION_ATLEAST(2, 0, 18)
+    if (gSdlRenderer != nullptr) SDL_RenderLogicalToWindow(gSdlRenderer, x, y, &windowX, &windowY);
+#endif
     SDL_WarpMouseInWindow(gSdlWindow, windowX, windowY);
 }
 

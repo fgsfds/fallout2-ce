@@ -43,6 +43,7 @@ extern int gInterfaceBarWidth;
 extern bool gInterfaceBarIsCustom;
 extern int gInterfaceBarContentOffset;
 
+void interfaceResizeScreen();
 int interfaceInit();
 void interfaceReset();
 void interfaceFree();

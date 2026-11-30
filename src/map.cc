@@ -188,6 +188,29 @@ static std::vector<void*> gMapLocalPointers;
 
 // iso_init
 // 0x481CA0
+bool isoResizeViewport(int width, int height)
+{
+    auto* buf = static_cast<unsigned char*>(internal_malloc(static_cast<size_t>(width) * height));
+    if (buf == nullptr) return false;
+    tileResizeViewport(buf, width, height);
+    if (!objectsResizeViewport(buf, width, height)) {
+        tileResizeViewport(gIsoWindowBuffer, rectGetWidth(&gIsoWindowRect), rectGetHeight(&gIsoWindowRect));
+        internal_free(buf);
+        return false;
+    }
+    textObjectsSetViewport(buf, width, height);
+    internal_free(gIsoWindowBuffer);
+    gIsoWindowBuffer = buf;
+    gIsoWindowRect = { 0, 0, width - 1, height - 1 };
+    Window* window = windowGetWindow(gIsoWindow);
+    window->buffer = buf;
+    window->width = width;
+    window->height = height;
+    window->rect = gIsoWindowRect;
+    memset(buf, 0, static_cast<size_t>(width) * height);
+    return true;
+}
+
 int isoInit()
 {
     tileScrollLimitingDisable();

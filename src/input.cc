@@ -402,11 +402,12 @@ void takeScreenshot()
 
     windowRefreshAll(&_scr_size);
     _scr_blit = old_src;
-    mouseDrawScreenshotCursor(gScreenshotBuffer, width, height);
 
     // Save screenshots with the palette currently presented on screen so the
     // exported colors match brightness-adjusted rendering.
     unsigned char* palette = gSdlSurface != nullptr ? directDrawGetPalette() : _getSystemPalette();
+    windowComposeScaledUi(gScreenshotBuffer, width, height, width);
+    mouseDrawScreenshotCursor(gScreenshotBuffer, width, height);
     gScreenshotHandler(width, height, gScreenshotBuffer, palette);
     internal_free(gScreenshotBuffer);
 }

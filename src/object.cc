@@ -299,14 +299,8 @@ static char _obj_seen_check[5001];
 // 0x662445 obj_seen
 static char _obj_seen[5001];
 
-// obj_init
-// 0x488780 obj_init
-int objectsInit(unsigned char* buf, int width, int height, int pitch)
+static void objectsSetUpdateArea(int width, int height)
 {
-    const FrmId dudeFrmId = FrmId(_art_vault_guy_num, ANIM_STAND, WeaponAnimation::None, ROTATION_NE);
-    const InterfaceFrmId eggFrmId = InterfaceFrameId::Egg;
-
-    memset(_obj_seen, 0, 5001);
     gObjectsUpdateAreaPixelBounds.right = width + 320;
     gObjectsUpdateAreaPixelBounds.left = -320;
     gObjectsUpdateAreaPixelBounds.bottom = height + 240;
@@ -315,6 +309,65 @@ int objectsInit(unsigned char* buf, int width, int height, int pitch)
     gObjectsUpdateAreaHexWidth = (gObjectsUpdateAreaPixelBounds.right + 320 + 1) / 32 + 1;
     gObjectsUpdateAreaHexHeight = (gObjectsUpdateAreaPixelBounds.bottom + 240 + 1) / 12 + 1;
     gObjectsUpdateAreaHexSize = gObjectsUpdateAreaHexWidth * gObjectsUpdateAreaHexHeight;
+}
+
+static void objectsSetViewport(unsigned char* buf, int width, int height, int pitch)
+{
+    gObjectsWindowWidth = width;
+    gObjectsWindowHeight = height;
+    gObjectsWindowBuffer = buf;
+
+    gObjectsWindowRect.left = 0;
+    gObjectsWindowRect.top = 0;
+    gObjectsWindowRect.right = width - 1;
+    gObjectsWindowRect.bottom = height - 1;
+
+    gObjectsWindowBufferSize = height * width;
+    gObjectsWindowPitch = pitch;
+}
+
+// Keep the old tables until all allocations for the new viewport succeed.
+bool objectsResizeViewport(unsigned char* buf, int width, int height)
+{
+    int* offsets[2] = {};
+    int* order[2] = {};
+    int* div = nullptr;
+    int* mod = nullptr;
+    ObjectListNode** render = nullptr;
+    auto swapTables = [&]() {
+        std::swap(offsets, _offsetTable);
+        std::swap(order, _orderTable);
+        std::swap(div, _offsetDivTable);
+        std::swap(mod, _offsetModTable);
+        std::swap(render, _renderTable);
+    };
+    swapTables();
+    objectsSetUpdateArea(width, height);
+    const int center = gCenterTile;
+    tileProjectCenter(HEX_GRID_SIZE / 2 + HEX_GRID_WIDTH / 2);
+    bool ok = _obj_offset_table_init() == 0 && _obj_order_table_init() == 0 && _obj_render_table_init() == 0;
+    tileProjectCenter(center);
+    if (ok) swapTables();
+    _obj_render_table_exit();
+    _obj_order_table_exit();
+    _obj_offset_table_exit();
+    swapTables();
+    if (!ok) {
+        objectsSetUpdateArea(gObjectsWindowWidth, gObjectsWindowHeight);
+        return false;
+    }
+    objectsSetViewport(buf, width, height, width);
+    return true;
+}
+
+// 0x488780 obj_init
+int objectsInit(unsigned char* buf, int width, int height, int pitch)
+{
+    const FrmId dudeFrmId = FrmId(_art_vault_guy_num, ANIM_STAND, WeaponAnimation::None, ROTATION_NE);
+    const InterfaceFrmId eggFrmId = InterfaceFrameId::Egg;
+
+    memset(_obj_seen, 0, 5001);
+    objectsSetUpdateArea(width, height);
 
     memset(gObjectListHeadByTile, 0, sizeof(gObjectListHeadByTile));
 
@@ -342,17 +395,7 @@ int objectsInit(unsigned char* buf, int width, int height, int pitch)
     _obj_blend_table_init();
 
     _centerToUpperLeft = tileFromScreenXY(gObjectsUpdateAreaPixelBounds.left, gObjectsUpdateAreaPixelBounds.top) - gCenterTile;
-    gObjectsWindowWidth = width;
-    gObjectsWindowHeight = height;
-    gObjectsWindowBuffer = buf;
-
-    gObjectsWindowRect.left = 0;
-    gObjectsWindowRect.top = 0;
-    gObjectsWindowRect.right = width - 1;
-    gObjectsWindowRect.bottom = height - 1;
-
-    gObjectsWindowBufferSize = height * width;
-    gObjectsWindowPitch = pitch;
+    objectsSetViewport(buf, width, height, pitch);
 
     objectCreateWithFrmIdProtoId(&gDude, dudeFrmId, CritterProtoTypeId::Dude);
 
@@ -3338,7 +3381,7 @@ void _obj_preload_art_cache(MapHeaderFlags flags)
 // 0x48CB88 obj_offset_table_init
 static int _obj_offset_table_init()
 {
-    int i;
+    int i, sampleX, sampleY;
 
     if (_offsetTable[0] != nullptr) {
         return -1;
@@ -3358,8 +3401,12 @@ static int _obj_offset_table_init()
         goto err;
     }
 
+    // A sample near the map center with the same stagger as the update rectangle
+    // keeps the origin valid even when the viewport is larger than the map.
+    sampleX = gObjectsUpdateAreaPixelBounds.left + ((gObjectsUpdateAreaPixelBounds.right / 2) / 64) * 64;
+    sampleY = gObjectsUpdateAreaPixelBounds.top + ((gObjectsUpdateAreaPixelBounds.bottom / 2) / 48) * 48;
     for (int parity = 0; parity < 2; parity++) {
-        int originTile = tileFromScreenXY(gObjectsUpdateAreaPixelBounds.left, gObjectsUpdateAreaPixelBounds.top);
+        int originTile = tileFromScreenXY(sampleX, sampleY);
         if (originTile != -1) {
             int* offsets = _offsetTable[gCenterTile & 1];
             int originTileX;
@@ -3369,17 +3416,14 @@ static int _obj_offset_table_init()
             int parityShift = 16;
             originTileX += 16;
             originTileY += 8;
-            if (originTileX > gObjectsUpdateAreaPixelBounds.left) {
+            if (originTileX > sampleX) {
                 parityShift = -parityShift;
             }
 
             int tileX = originTileX;
             for (int y = 0; y < gObjectsUpdateAreaHexHeight; y++) {
                 for (int x = 0; x < gObjectsUpdateAreaHexWidth; x++) {
-                    int tile = tileFromScreenXY(tileX, originTileY);
-                    if (tile == -1) {
-                        goto err;
-                    }
+                    int tile = tileFromScreenXY(tileX, originTileY, true);
 
                     tileX += 32;
                     *offsets++ = tile - originTile;
@@ -3391,9 +3435,7 @@ static int _obj_offset_table_init()
             }
         }
 
-        if (tileSetCenter(gCenterTile + 1, TILE_SET_CENTER_FLAG_IGNORE_SCROLL_RESTRICTIONS) == -1) {
-            goto err;
-        }
+        tileProjectCenter(gCenterTile + 1);
     }
 
     _offsetDivTable = (int*)internal_malloc(sizeof(int) * gObjectsUpdateAreaHexSize);

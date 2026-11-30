@@ -41,6 +41,8 @@ void tileDisable();
 void tileEnable();
 void tileWindowRefreshRect(Rect* rect, MapElevation elevation);
 void tileWindowRefresh();
+void tileProjectCenter(int tile);
+void tileResizeViewport(unsigned char* buffer, int width, int height);
 int tileSetCenter(int tile, int flags);
 void tile_toggle_roof(bool refresh);
 int tileRoofIsVisible();

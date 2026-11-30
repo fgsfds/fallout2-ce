@@ -552,6 +552,43 @@ void tileWindowRefresh()
 }
 
 // 0x4B12F8 tile_set_center
+// Update projection coordinates without scrolling, clamping or drawing the map.
+void tileProjectCenter(int tile)
+{
+    int tile_x = gHexGridWidth - 1 - tile % gHexGridWidth;
+    int tile_y = tile / gHexGridWidth;
+    _tile_y = tile_y;
+    _tile_offx = mapEdgeGetTileXAlignment() + (gTileWindowWidth - 32) / 2;
+    _tile_x = tile_x;
+    _tile_offy = mapEdgeGetTileYAlignment() + (gTileWindowHeight - 16) / 2;
+
+    if (tile_x & 1) {
+        _tile_x -= 1;
+        _tile_offx -= 32;
+    }
+
+    _square_x = _tile_x / 2;
+    _square_y = _tile_y / 2;
+    _square_offx = _tile_offx - 16;
+    _square_offy = _tile_offy - 2;
+
+    if (_tile_y & 1) {
+        _square_offy -= 12;
+        _square_offx -= 16;
+    }
+
+    gCenterTile = tile;
+}
+
+void tileResizeViewport(unsigned char* buffer, int width, int height)
+{
+    gTileWindowBuffer = buffer;
+    gTileWindowWidth = gTileWindowPitch = width;
+    gTileWindowHeight = height;
+    gTileWindowRect = { 0, 0, width - 1, height - 1 };
+    tileProjectCenter(gCenterTile);
+}
+
 int tileSetCenter(int tile, int flags)
 {
     if (!tileIsValid(tile)) {
@@ -621,27 +658,7 @@ int tileSetCenter(int tile, int flags)
         }
     }
 
-    _tile_y = tile_y;
-    _tile_offx = mapEdgeGetTileXAlignment() + (gTileWindowWidth - 32) / 2;
-    _tile_x = tile_x;
-    _tile_offy = mapEdgeGetTileYAlignment() + (gTileWindowHeight - 16) / 2;
-
-    if (tile_x & 1) {
-        _tile_x -= 1;
-        _tile_offx -= 32;
-    }
-
-    _square_x = _tile_x / 2;
-    _square_y = _tile_y / 2;
-    _square_offx = _tile_offx - 16;
-    _square_offy = _tile_offy - 2;
-
-    if (_tile_y & 1) {
-        _square_offy -= 12;
-        _square_offx -= 16;
-    }
-
-    gCenterTile = tile;
+    tileProjectCenter(tile);
 
     tile_hires_stencil_on_center_tile_or_elevation_change();
 

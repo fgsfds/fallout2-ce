@@ -23,6 +23,7 @@ extern Color _commonGrayTable[COLOR_COUNT];
 extern Object* gEgg;
 extern Object* gDude;
 
+bool objectsResizeViewport(unsigned char* buf, int width, int height);
 int objectsInit(unsigned char* buf, int width, int height, int pitch);
 void objectsReset();
 void objectsExit();

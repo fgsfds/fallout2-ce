@@ -23,6 +23,7 @@ void directInputFree();
 bool mouseDeviceUsesRelativeMode();
 bool mouseDeviceInitMode();
 unsigned int mouseDeviceMotionGeneration();
+bool mouseDeviceInitMode(bool lock);
 void mouseDeviceRefreshWindowMapping();
 void mouseDeviceSetLogicalPosition(int x, int y);
 bool mouseDeviceAcquire();

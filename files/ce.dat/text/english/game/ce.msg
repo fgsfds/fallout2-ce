@@ -1,4 +1,5 @@
 {0}{}{HELP}
+{1}{}{CE Settings}
 
 # The message when a party member or another critter cannot pick up an item
 # (the player's message is 905 in proto.msg).

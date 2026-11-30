@@ -56,6 +56,7 @@ enum WindowFlags : unsigned int {
     // Specifies that the window is draggable by clicking and moving anywhere in its background.
     WINDOW_DRAGGABLE_BY_BACKGROUND = 0x80,
     WINDOW_MANAGED = 0x100,
+    WINDOW_HUD = 0x200, // Scale around the bottom center along with the interface bar.
 };
 
 constexpr inline WindowFlags operator&(WindowFlags lhs, WindowFlags rhs)
@@ -269,6 +270,8 @@ inline void windowFill(int win, int x, int y, int width, int height, Color color
     windowFill(win, x, y, width, height, color | DRAW_TEXT_FLAG_NONE);
 }
 
+bool windowResizeGameScreen(int width, int height, int mapHeight);
+void windowMove(int win, int x, int y);
 void windowShow(int win);
 void windowHide(int win);
 void windowRefresh(int win);
@@ -280,6 +283,9 @@ Window* windowGetWindow(int win);
 unsigned char* windowGetBuffer(int win);
 Buffer2D windowGetBuffer2D(int win);
 int windowGetAtPoint(int x, int y);
+// Map a displayed point back to the coordinate system used by legacy UI handlers.
+int windowMapUiPoint(int& x, int& y);
+bool windowComposeScaledUi(unsigned char* pixels, int width, int height, int pitch);
 int windowGetWidth(int win);
 int windowGetHeight(int win);
 int windowGetRect(int win, Rect* rect);

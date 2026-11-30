@@ -1,8 +1,13 @@
 #include "window_manager.h"
 
+#include "map.h"
+#include "interface.h"
+#include "settings.h"
+
 #include <string.h>
 
 #include <algorithm>
+#include <cmath>
 
 #include <SDL.h>
 
@@ -30,7 +35,6 @@ namespace fallout {
 
 static void windowFree(int win);
 static void _win_buffering(bool bufferWindows);
-static void _win_move(int win_index, int x, int y);
 static void _win_clip(Window* window, RectListNode** rect);
 static void win_drag(int win);
 static void _refresh_all(Rect* rect, unsigned char* dest);
@@ -384,7 +388,7 @@ int windowCreate(int x, int y, int width, int height, ColorWithFlags color, Wind
     windowFill(id, 0, 0, width, height, color);
 
     window->flags |= WINDOW_HIDDEN;
-    _win_move(id, x, y);
+    windowMove(id, x, y);
     window->flags = flags;
 
     if ((flags & WINDOW_MOVE_ON_TOP) == 0) {
@@ -712,7 +716,37 @@ void windowHide(int win)
 }
 
 // 0x4D6EA0
-void _win_move(int win, int x, int y)
+bool windowResizeGameScreen(int width, int height, int mapHeight)
+{
+    unsigned char* buffer = nullptr;
+    if (_screen_buffer != nullptr) {
+        buffer = static_cast<unsigned char*>(internal_malloc(static_cast<size_t>(width) * height));
+        if (buffer == nullptr) return false;
+    }
+    if (!isoResizeViewport(width, mapHeight)) {
+        if (buffer != nullptr) internal_free(buffer);
+        return false;
+    }
+    if (_screen_buffer != nullptr) internal_free(_screen_buffer);
+    _screen_buffer = buffer;
+    const int dx = (width - screenGetWidth()) / 2;
+    const int dy = (height - screenGetHeight()) / 2;
+    _scr_size = { 0, 0, width - 1, height - 1 };
+    gWindows[0]->width = width;
+    gWindows[0]->height = height;
+    gWindows[0]->rect = _scr_size;
+    // Move modal windows together, before repainting the resized framebuffer.
+    for (int i = 1; i < gWindowsLength; ++i) {
+        Window* w = gWindows[i];
+        if (w->id == gIsoWindow) continue;
+        int x = std::clamp(w->rect.left + dx, 0, std::max(0, width - w->width));
+        int y = std::clamp(w->rect.top + dy, 0, std::max(0, height - w->height));
+        w->rect = { x, y, x + w->width - 1, y + w->height - 1 };
+    }
+    return true;
+}
+
+void windowMove(int win, int x, int y)
 {
     Window* window = windowGetWindow(win);
 
@@ -830,10 +864,11 @@ void _GNW_win_refresh(Window* window, Rect* rect, unsigned char* dest)
 
         refreshRectList->next = nullptr;
 
-        refreshRectList->rect.left = std::max(window->rect.left, rect->left);
-        refreshRectList->rect.top = std::max(window->rect.top, rect->top);
-        refreshRectList->rect.right = std::min(window->rect.right, rect->right);
-        refreshRectList->rect.bottom = std::min(window->rect.bottom, rect->bottom);
+        // A window can partially overlap the screen after a live resize.
+        refreshRectList->rect.left = std::max({ window->rect.left, rect->left, _scr_size.left });
+        refreshRectList->rect.top = std::max({ window->rect.top, rect->top, _scr_size.top });
+        refreshRectList->rect.right = std::min({ window->rect.right, rect->right, _scr_size.right });
+        refreshRectList->rect.bottom = std::min({ window->rect.bottom, rect->bottom, _scr_size.bottom });
 
         if (refreshRectList->rect.right >= refreshRectList->rect.left && refreshRectList->rect.bottom >= refreshRectList->rect.top) {
             if (dest) {
@@ -1076,7 +1111,7 @@ void win_drag(int win)
 
     if ((window->flags & WINDOW_MANAGED) != 0 && (window->rect.left & 3) != 0) {
         // move to a x-pixel multiple of 4
-        _win_move(window->id, window->rect.left, window->rect.top);
+        windowMove(window->id, window->rect.left, window->rect.top);
     }
 }
 
@@ -1144,6 +1179,88 @@ Buffer2D windowGetBuffer2D(int win)
 }
 
 // 0x4D78CC
+// Window buffers and button rectangles stay in their native pixel coordinates.
+// Presentation and pointer input share the same transform.
+static Rect windowDisplayRect(const Window* window)
+{
+    if (settings.ui.scale_percent == 100 || window->id == gIsoWindow || window->id == 0) return window->rect;
+    int sw = screenGetWidth();
+    int sh = screenGetHeight();
+    bool hud = (window->flags & WINDOW_HUD) != 0;
+    double scale = settings.ui.scale_percent / 100.0;
+    if (hud) {
+        scale = std::min(scale, static_cast<double>(sw) / std::max(gInterfaceBarWidth, 1));
+    } else {
+        scale = std::min({ scale, static_cast<double>(sw) / window->width, static_cast<double>(sh) / window->height });
+    }
+    if (scale <= 1.0) return window->rect;
+    int anchorX = sw / 2;
+    int anchorY = hud ? sh : sh / 2;
+    int x = anchorX + static_cast<int>(std::lround((window->rect.left - anchorX) * scale));
+    int y = anchorY + static_cast<int>(std::lround((window->rect.top - anchorY) * scale));
+    int w = static_cast<int>(std::lround(window->width * scale));
+    int h = static_cast<int>(std::lround(window->height * scale));
+    if (!hud) {
+        x = std::clamp(x, 0, sw - w);
+        y = std::clamp(y, 0, sh - h);
+    }
+    return { x, y, x + w - 1, y + h - 1 };
+}
+
+int windowMapUiPoint(int& x, int& y)
+{
+    if (settings.ui.scale_percent == 100) return -1;
+    for (int i = gWindowsLength - 1; i >= 0; --i) {
+        Window* window = gWindows[i];
+        if ((window->flags & WINDOW_HIDDEN) != 0) continue;
+        Rect r = windowDisplayRect(window);
+        if (x < r.left || x > r.right || y < r.top || y > r.bottom) continue;
+        x = window->rect.left + (x - r.left) * window->width / rectGetWidth(&r);
+        y = window->rect.top + (y - r.top) * window->height / rectGetHeight(&r);
+        return window->id;
+    }
+    return -1;
+}
+
+bool windowComposeScaledUi(unsigned char* pixels, int width, int height, int pitch)
+{
+    if (settings.ui.scale_percent == 100 || !gWindowSystemInitialized) return false;
+    // Leave direct video and splash drawing alone unless an enlarged panel is visible.
+    bool scaled = false;
+    int first = 1;
+    for (int i = gWindowsLength - 1; i >= 1; --i) {
+        Window* window = gWindows[i];
+        if ((window->flags & WINDOW_HIDDEN) != 0) continue;
+        Rect r = windowDisplayRect(window);
+        if (rectGetWidth(&r) != window->width || rectGetHeight(&r) != window->height) scaled = true;
+        if ((window->flags & WINDOW_TRANSPARENT) == 0 && r.left == 0 && r.top == 0
+            && r.right == width - 1 && r.bottom == height - 1) {
+            first = i;
+            break;
+        }
+    }
+    if (!scaled) return false;
+
+    // Buffer2D uses its width as pitch. Padding on the right is discarded by SDL.
+    Buffer2D dst(pixels, pitch, height);
+    bufferFill2D(dst, _bk_color);
+    for (int i = first; i < gWindowsLength; ++i) {
+        Window* window = gWindows[i];
+        if ((window->flags & WINDOW_HIDDEN) != 0) continue;
+        Rect r = windowDisplayRect(window);
+        ConstBuffer2D src(window->buffer, window->width, window->height);
+        if (window->buttonListHead != nullptr) _GNW_button_refresh(window, &window->rect);
+        if ((window->flags & WINDOW_TRANSPARENT) != 0) {
+            blitBuffer2DScaledTrans(src, dst, r.left, r.top, rectGetWidth(&r), rectGetHeight(&r));
+        } else if (rectGetWidth(&r) == src.width && rectGetHeight(&r) == src.height) {
+            blitBuffer2D(src, dst, r.left, r.top);
+        } else {
+            blitBuffer2DScaled(src, dst, r.left, r.top, rectGetWidth(&r), rectGetHeight(&r));
+        }
+    }
+    return true;
+}
+
 int windowGetAtPoint(int x, int y)
 {
     for (int index = gWindowsLength - 1; index >= 0; index--) {
@@ -1790,7 +1907,11 @@ int _GNW_check_buttons(Window* window, int* keyCodePtr)
 
     *keyCodePtr = -1;
 
-    if (_mouse_click_in(window->rect.left, window->rect.top, window->rect.right, window->rect.bottom)) {
+    int x, y;
+    mouseGetScreenPosition(&x, &y);
+    int displayedWindow = windowMapUiPoint(x, y);
+    if ((displayedWindow == -1 || displayedWindow == window->id)
+        && _mouse_click_in(window->rect.left, window->rect.top, window->rect.right, window->rect.bottom)) {
         MouseButtonEvent mouseEvent = mouseGetEvent();
         if ((window->flags & WINDOW_FLAG_0x40) || (mouseEvent & MouseButtonEvent::LeftButtonDown) == MouseButtonEvent::None) {
             if (mouseEvent == MouseButtonEvent::None) {

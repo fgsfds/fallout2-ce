@@ -80,6 +80,7 @@ bool OptionsSettingsModel::commit(std::string* error)
         }
     }
 
+    const ScreenSettings oldScreen = settings.screen;
     for (const auto& edit : edits_) {
         if (edit.value == edit.originalValue) continue;
         if (!settingsSetValue(*edit.descriptor, edit.value, error)) {
@@ -91,13 +92,25 @@ bool OptionsSettingsModel::commit(std::string* error)
         }
     }
 
-    if (!settingsSave()) {
+    const ScreenSettings newScreen = settings.screen;
+    bool displayApplied = screenApplySettings(oldScreen, newScreen);
+    if (!displayApplied || !settingsSave()) {
         for (const auto& edit : edits_) {
             if (edit.value == edit.originalValue) continue;
             settingsSetValue(*edit.descriptor, edit.originalValue);
         }
         settingsWriteToConfig();
-        if (error != nullptr) *error = "Unable to save the configuration file.";
+        if (displayApplied && !screenApplySettings(newScreen, oldScreen)) {
+            // Keep the runtime settings consistent with the display that is still active.
+            settings.screen = newScreen;
+            settingsWriteToConfig();
+            if (error != nullptr) *error = "Save failed and the previous display could not be restored.";
+            return false;
+        }
+        if (error != nullptr) {
+            *error = displayApplied ? "Unable to save the configuration file."
+                                    : "Display unavailable. Choose a mode and scale that allow at least 640 x 480.";
+        }
         return false;
     }
 

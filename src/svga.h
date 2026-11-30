@@ -48,6 +48,8 @@ int screenGetWidth();
 int screenGetHeight();
 int screenGetVisibleHeight();
 int screenGetRefreshRate();
+struct ScreenSettings;
+bool screenApplySettings(const ScreenSettings& previous, const ScreenSettings& next);
 void handleWindowSizeChanged();
 void handleWindowDisplayChanged();
 void handleRenderTargetsReset();

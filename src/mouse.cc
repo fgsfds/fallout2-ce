@@ -385,10 +385,14 @@ static bool handleHudTapThrough(const Gesture& gesture)
         return false;
     }
 
+    int x = gesture.x;
+    int y = gesture.y;
+    int win = windowMapUiPoint(x, y);
+    if (win != -1 && win != gInterfaceBarWindow) return false;
     Rect hudRect;
     if (windowGetRect(gInterfaceBarWindow, &hudRect) != 0
-        || gesture.x < hudRect.left || gesture.x > hudRect.right
-        || gesture.y < hudRect.top || gesture.y > hudRect.bottom) {
+        || x < hudRect.left || x > hudRect.right
+        || y < hudRect.top || y > hudRect.bottom) {
         return false;
     }
 
@@ -401,7 +405,7 @@ static bool handleHudTapThrough(const Gesture& gesture)
             int top = hudWindow->rect.top + button->rect.top;
             int right = hudWindow->rect.left + button->rect.right;
             int bottom = hudWindow->rect.top + button->rect.bottom;
-            if (gesture.x < left || gesture.x > right || gesture.y < top || gesture.y > bottom) {
+            if (x < left || x > right || y < top || y > bottom) {
                 continue;
             }
             int keyCode = gesture.numberOfTouches == 1
@@ -443,9 +447,9 @@ void _mouse_info()
         static int prevy;
 
         // Multi-finger gestures for keyboard-less touch play:
-        //   3-finger swipe down → ESC (options menu)
-        //   3-finger long press → hold Left Shift (highlights interactables)
-        //   4-finger long press → F6  (quicksave)
+        //   3-finger swipe down â†’ ESC (options menu)
+        //   3-finger long press â†’ hold Left Shift (highlights interactables)
+        //   4-finger long press â†’ F6  (quicksave)
         if (gesture.type == kPan && gesture.numberOfTouches == 3) {
             static int swipeStartY;
             if (gesture.state == kBegan) {
@@ -459,7 +463,7 @@ void _mouse_info()
             return;
         }
 
-        // Four-finger long press → F6 (quicksave). Long-press is more
+        // Four-finger long press â†’ F6 (quicksave). Long-press is more
         // reliable than a tap since all 4 fingers rarely land and lift
         // within the 75ms tap window; and more reliable than a swipe
         // since iPadOS intercepts multi-finger vertical swipes.
@@ -722,17 +726,22 @@ bool _mouse_click_in(int left, int top, int right, int bottom)
         return false;
     }
 
-    return _mouse_hoty + gMouseCursorY >= top
-        && _mouse_hotx + gMouseCursorX <= right
-        && _mouse_hotx + gMouseCursorX >= left
-        && _mouse_hoty + gMouseCursorY <= bottom;
+    int x, y;
+    mouseGetPosition(&x, &y);
+    return x >= left && x <= right && y >= top && y <= bottom;
 }
 
 // 0x4CA9DC
-void mouseGetPosition(int* xPtr, int* yPtr)
+void mouseGetScreenPosition(int* xPtr, int* yPtr)
 {
     *xPtr = _mouse_hotx + gMouseCursorX;
     *yPtr = _mouse_hoty + gMouseCursorY;
+}
+
+void mouseGetPosition(int* x, int* y)
+{
+    mouseGetScreenPosition(x, y);
+    windowMapUiPoint(*x, *y);
 }
 
 // 0x4CAA04
